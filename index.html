@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Anti-Game | Apex Engine</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;1,400&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --void: #030305;
+            --pure: #FFFFFF;
+            --muted: #666670;
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --danger: #FF1A40;
+            --gold: #E2B27D;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: var(--void);
+            overflow: hidden;
+            font-family: 'Space Mono', monospace;
+            color: var(--pure);
+            user-select: none;
+            cursor: crosshair;
+            overscroll-behavior: none;
+        }
+
+        /* --- VOLUMETRIC CANVAS --- */
+        #engine-canvas {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            filter: blur(40px) saturate(1.4);
+            transform: scale(1.2); /* Hide blur artifacts on edge */
+            pointer-events: none;
+            transition: filter 1s ease;
+        }
+
+        .texture-grid {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            pointer-events: none;
+            background-image: radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px);
+            background-size: 32px 32px;
+            opacity: 0.2;
+        }
+
+        /* --- 3D HUD SYSTEM --- */
+        .hud-wrapper {
+            position: relative;
+            z-index: 10;
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            perspective: 1500px;
+        }
+
+        .monolith {
+            background: linear-gradient(180deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.01) 100%);
+            border: 1px solid var(--glass-border);
+            border-radius: 32px;
+            padding: 5rem 7rem;
+            text-align: center;
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            box-shadow: 
+                0 40px 80px rgba(0,0,0,0.8), 
+                inset 0 1px 0 rgba(255,255,255,0.2),
+                inset 0 0 30px rgba(255,255,255,0.02);
+            transform-style: preserve-3d;
+            will-change: transform, box-shadow, border-color;
+            transition: box-shadow 1s, border-color 1s, background 1s;
+        }
+
+        .title {
+            font-size: 0.8rem;
+            letter-spacing: 0.6em;
+            color: var(--muted);
+            text-transform: uppercase;
+            margin-bottom: 2rem;
+            transform: translateZ(20px);
+        }
+
+        .score {
+            font-family: 'Playfair Display', serif;
+            font-size: clamp(5rem, 12vw, 10rem);
+            line-height: 0.9;
+            letter-spacing: -0.03em;
+            font-variant-numeric: tabular-nums;
+            transition: color 0.4s ease, text-shadow 0.2s;
+            transform: translateZ(40px);
+        }
+
+        .mult {
+            font-size: 1.1rem;
+            color: var(--muted);
+            margin-top: 1.5rem;
+            letter-spacing: 0.25em;
+            transform: translateZ(20px);
+        }
+
+        .status {
+            position: absolute;
+            bottom: -6rem;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.8rem;
+            letter-spacing: 0.3em;
+            color: var(--muted);
+            white-space: nowrap;
+        }
+
+        /* --- PHYSICS STATES --- */
+        body[data-state="ERRATIC"] #engine-canvas {
+            filter: blur(10px) saturate(2) contrast(1.5);
+        }
+
+        body[data-state="ERRATIC"] .monolith {
+            border-color: rgba(255, 26, 64, 0.5);
+            background: rgba(255, 26, 64, 0.05);
+            box-shadow: 
+                0 20px 60px rgba(255,26,64,0.15), 
+                inset 0 0 0 1px rgba(255,26,64,0.3);
+        }
+
+        body[data-state="ERRATIC"] .score {
+            color: var(--danger);
+            text-shadow: 6px 0 0 rgba(255,0,0,0.8), -6px 0 0 rgba(0,255,255,0.8);
+            animation: glitch 0.2s infinite;
+        }
+
+        body[data-state="TRANSCENDENT"] .monolith {
+            background: transparent;
+            border-color: rgba(226, 178, 125, 0.15);
+            box-shadow: 
+                0 0 120px rgba(226, 178, 125, 0.1),
+                inset 0 0 60px rgba(226, 178, 125, 0.05);
+        }
+
+        body[data-state="TRANSCENDENT"] .score {
+            color: var(--gold);
+            text-shadow: 0 0 60px rgba(226, 178, 125, 0.5);
+        }
+
+        @keyframes glitch {
+            0% { transform: translateZ(40px) translate(2px, 2px); }
+            25% { transform: translateZ(40px) translate(-2px, -3px); }
+            50% { transform: translateZ(40px) translate(-4px, 0px); }
+            75% { transform: translateZ(40px) translate(3px, 4px); }
+            100% { transform: translateZ(40px) translate(1px, -1px); }
+        }
+    </style>
+</head>
+<body data-state="NEUTRAL">
+
+    <canvas id="engine-canvas"></canvas>
+    <div class="texture-grid"></div>
+
+    <div class="hud-wrapper">
+        <div class="monolith" id="monolith">
+            <div class="title">Rule 01: Do Nothing</div>
+            <div class="score" id="score">0.00</div>
+            <div class="mult" id="mult">x1.000</div>
+            <div class="status" id="status">STATE: AWAITING</div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * APEX ENGINE: VOLUMETRIC FLUID & CSS 3D SPRING PHYSICS
+         */
+
+        const DOM = {
+            body: document.body,
+            canvas: document.getElementById('engine-canvas'),
+            monolith: document.getElementById('monolith'),
+            score: document.getElementById('score'),
+            mult: document.getElementById('mult'),
+            status: document.getElementById('status')
+        };
+
+        const ctx = DOM.canvas.getContext('2d');
+        let width, height;
+
+        const resize = () => {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            DOM.canvas.width = width;
+            DOM.canvas.height = height;
+        };
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- AURORA ORBS ---
+        const orbs = Array.from({length: 6}, () => ({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            r: Math.random() * 500 + 300,
+            vx: (Math.random() - 0.5) * 3,
+            vy: (Math.random() - 0.5) * 3,
+            color: { r: 30, g: 30, b: 40 }
+        }));
+
+        const colorStates = {
+            NEUTRAL: { r: 40, g: 40, b: 50 },
+            ERRATIC: { r: 180, g: 10, b: 30 },
+            CALMING: { r: 70, g: 50, b: 40 },
+            TRANSCENDENT: { r: 200, g: 150, b: 80 }
+        };
+
+        const lerp = (a, b, t) => a + (b - a) * t;
+
+        // --- ENGINE STATE ---
+        const STATE = {
+            score: 0,
+            mult: 1.0,
+            mode: 'NEUTRAL',
+            vel: 0,
+            mouseX: width / 2,
+            mouseY: height / 2,
+            prevX: width / 2,
+            prevY: height / 2,
+            stillTime: 0,
+            lastFrame: performance.now()
+        };
+
+        // --- SPRING PHYSICS ---
+        let tiltX = 0, tiltY = 0;
+        let targetTiltX = 0, targetTiltY = 0;
+        let scale = 1, targetScale = 1;
+
+        // Track Input
+        const handleInput = (x, y) => {
+            STATE.mouseX = x;
+            STATE.mouseY = y;
+            
+            // Violent structural recoil based on pointer position relative to center
+            targetTiltX = ((STATE.mouseX / width) - 0.5) * 70; // Max 35 deg rotation
+            targetTiltY = -((STATE.mouseY / height) - 0.5) * 70;
+        };
+
+        window.addEventListener('mousemove', e => handleInput(e.clientX, e.clientY));
+        window.addEventListener('touchmove', e => handleInput(e.touches[0].clientX, e.touches[0].clientY), {passive: true});
+
+        // Clicking is a catastrophic failure
+        const punishClick = () => {
+            STATE.score -= 2500;
+            STATE.mult = 1.0;
+            STATE.vel += 100; // Trigger instant erratic state
+            STATE.stillTime = 0;
+            targetScale = 0.8; // Crush the monolith
+        };
+        window.addEventListener('mousedown', punishClick);
+        window.addEventListener('touchstart', punishClick, {passive: true});
+
+        // --- MAIN RENDER LOOP ---
+        const loop = (time) => {
+            let delta = time - STATE.lastFrame;
+            STATE.lastFrame = time;
+            if (delta > 50) delta = 16; // Prevent massive jumps if tabbed out
+
+            // Calculate exact velocity
+            let dx = STATE.mouseX - STATE.prevX;
+            let dy = STATE.mouseY - STATE.prevY;
+            let rawVel = Math.sqrt(dx*dx + dy*dy);
+            
+            STATE.vel = lerp(STATE.vel, rawVel, 0.2);
+            STATE.prevX = STATE.mouseX;
+            STATE.prevY = STATE.mouseY;
+
+            // --- THE LOGIC ---
+            if (STATE.vel > 2) {
+                STATE.stillTime = 0;
+                if (STATE.vel > 12) {
+                    STATE.mode = 'ERRATIC';
+                    STATE.mult = 1.0;
+                    STATE.score -= (STATE.vel * 0.3);
+                    targetScale = lerp(targetScale, 0.95, 0.2); // Recoil shrink
+                } else {
+                    STATE.mode = 'NEUTRAL';
+                    STATE.mult = Math.max(1.0, STATE.mult - 0.05);
+                    targetScale = 1.0;
+                }
+            } else {
+                STATE.stillTime += delta;
+                targetTiltX = lerp(targetTiltX, 0, 0.05); // Slowly heal rotation
+                targetTiltY = lerp(targetTiltY, 0, 0.05);
+
+                if (STATE.stillTime > 1500) { 
+                    STATE.mode = 'CALMING'; 
+                    STATE.mult += 0.003; 
+                    targetScale = 1.02; 
+                    STATE.score += 0.2 * STATE.mult; 
+                }
+                if (STATE.stillTime > 4000) { 
+                    STATE.mode = 'TRANSCENDENT'; 
+                    STATE.mult += 0.01; 
+                    targetScale = 1.08; // Expand gloriously
+                    STATE.score += 0.5 * STATE.mult; 
+                }
+            }
+
+            // --- DOM WRITES ---
+            if (DOM.body.getAttribute('data-state') !== STATE.mode) {
+                DOM.body.setAttribute('data-state', STATE.mode);
+            }
+            DOM.score.innerText = STATE.score.toFixed(2);
+            DOM.mult.innerText = `x${STATE.mult.toFixed(3)}`;
+            DOM.status.innerText = `STATE: ${STATE.mode}`;
+
+            // --- SPRING INTERPOLATION ---
+            tiltX = lerp(tiltX, targetTiltX, 0.08);
+            tiltY = lerp(tiltY, targetTiltY, 0.08);
+            scale = lerp(scale, targetScale, 0.06);
+
+            DOM.monolith.style.transform = `rotateX(${tiltY}deg) rotateY(${tiltX}deg) scale3d(${scale}, ${scale}, 1)`;
+
+            // --- VOLUMETRIC AURORA RENDERER ---
+            ctx.fillStyle = '#030305';
+            ctx.fillRect(0, 0, width, height);
+
+            const targetColor = colorStates[STATE.mode];
+            const speedMult = STATE.mode === 'ERRATIC' ? 5 : (STATE.mode === 'TRANSCENDENT' ? 0.2 : 1);
+
+            ctx.globalCompositeOperation = 'screen';
+            
+            orbs.forEach(orb => {
+                // Kinetic movement
+                orb.x += orb.vx * speedMult;
+                orb.y += orb.vy * speedMult;
+                
+                // Soft bounds
+                if(orb.x < -orb.r) orb.vx *= -1;
+                if(orb.x > width + orb.r) orb.vx *= -1;
+                if(orb.y < -orb.r) orb.vy *= -1;
+                if(orb.y > height + orb.r) orb.vy *= -1;
+
+                // Color morphing
+                orb.color.r = lerp(orb.color.r, targetColor.r, 0.03);
+                orb.color.g = lerp(orb.color.g, targetColor.g, 0.03);
+                orb.color.b = lerp(orb.color.b, targetColor.b, 0.03);
+
+                // Volumetric gradient
+                const grad = ctx.createRadialGradient(orb.x, orb.y, 0, orb.x, orb.y, orb.r);
+                grad.addColorStop(0, `rgba(${orb.color.r}, ${orb.color.g}, ${orb.color.b}, 0.6)`);
+                grad.addColorStop(1, `rgba(0,0,0,0)`);
+                
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            
+            ctx.globalCompositeOperation = 'source-over';
+
+            requestAnimationFrame(loop);
+        };
+
+        requestAnimationFrame(loop);
+
+    </script>
+</body>
+</html>
