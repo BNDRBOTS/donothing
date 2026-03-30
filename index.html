@@ -19,7 +19,14 @@
             --gold: #E2B27D;
         }
 
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        * { 
+            margin: 0; 
+            padding: 0; 
+            box-sizing: border-box; 
+            /* Mobile Safari/Chrome tap suppression */
+            -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
+        }
 
         body {
             background: var(--void);
@@ -29,6 +36,10 @@
             user-select: none;
             cursor: crosshair;
             overscroll-behavior: none;
+            /* Lock height perfectly on mobile browsers with bottom bars */
+            height: 100vh;
+            height: 100dvh;
+            width: 100vw;
         }
 
         /* --- VOLUMETRIC CANVAS --- */
@@ -36,10 +47,14 @@
             position: fixed;
             inset: 0;
             z-index: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
             filter: blur(40px) saturate(1.4);
-            transform: scale(1.2); /* Hide blur artifacts on edge */
+            transform: scale(1.2) translateZ(0); /* Hide edge artifacts & force hardware acceleration */
             pointer-events: none;
             transition: filter 1s ease;
+            will-change: filter, transform;
         }
 
         .texture-grid {
@@ -57,6 +72,7 @@
             position: relative;
             z-index: 10;
             height: 100vh;
+            height: 100dvh;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -76,7 +92,7 @@
                 inset 0 1px 0 rgba(255,255,255,0.2),
                 inset 0 0 30px rgba(255,255,255,0.02);
             transform-style: preserve-3d;
-            will-change: transform, box-shadow, border-color;
+            will-change: transform, box-shadow, border-color, background;
             transition: box-shadow 1s, border-color 1s, background 1s;
         }
 
@@ -91,12 +107,13 @@
 
         .score {
             font-family: 'Playfair Display', serif;
-            font-size: clamp(5rem, 12vw, 10rem);
+            font-size: clamp(4rem, 12vw, 10rem);
             line-height: 0.9;
             letter-spacing: -0.03em;
             font-variant-numeric: tabular-nums;
             transition: color 0.4s ease, text-shadow 0.2s;
             transform: translateZ(40px);
+            will-change: transform, color, text-shadow;
         }
 
         .mult {
@@ -157,6 +174,14 @@
             75% { transform: translateZ(40px) translate(3px, 4px); }
             100% { transform: translateZ(40px) translate(1px, -1px); }
         }
+
+        /* Mobile specific aesthetic tweaks */
+        @media (max-width: 768px) {
+            .monolith {
+                padding: 4rem 2rem;
+                width: 90vw;
+            }
+        }
     </style>
 </head>
 <body data-state="NEUTRAL">
@@ -176,6 +201,7 @@
     <script>
         /**
          * APEX ENGINE: VOLUMETRIC FLUID & CSS 3D SPRING PHYSICS
+         * Mobile Architecture Pass: Zero-jump coordinate mapping, DvH sync, Sub-sampled GPU pipeline.
          */
 
         const DOM = {
@@ -189,12 +215,19 @@
 
         const ctx = DOM.canvas.getContext('2d');
         let width, height;
+        let pixelRatio = 1;
 
         const resize = () => {
             width = window.innerWidth;
             height = window.innerHeight;
-            DOM.canvas.width = width;
-            DOM.canvas.height = height;
+            
+            // Sub-sample canvas on mobile to rescue fill-rate. 
+            // The massive CSS blur hides the resolution drop completely.
+            pixelRatio = width <= 768 ? 0.3 : 1; 
+            
+            DOM.canvas.width = width * pixelRatio;
+            DOM.canvas.height = height * pixelRatio;
+            ctx.scale(pixelRatio, pixelRatio);
         };
         window.addEventListener('resize', resize);
         resize();
@@ -237,7 +270,7 @@
         let targetTiltX = 0, targetTiltY = 0;
         let scale = 1, targetScale = 1;
 
-        // Track Input
+        // Track Input (Agnostic mapping for Mouse & Touch)
         const handleInput = (x, y) => {
             STATE.mouseX = x;
             STATE.mouseY = y;
@@ -250,6 +283,21 @@
         window.addEventListener('mousemove', e => handleInput(e.clientX, e.clientY));
         window.addEventListener('touchmove', e => handleInput(e.touches[0].clientX, e.touches[0].clientY), {passive: true});
 
+        // Prevention of artificial velocity jumps on initial touch
+        let lastTouchTime = 0;
+        window.addEventListener('touchstart', e => {
+            lastTouchTime = performance.now();
+            
+            // Sync coordinates immediately so delta (velocity) = 0 on the precise frame of contact
+            STATE.mouseX = e.touches[0].clientX;
+            STATE.mouseY = e.touches[0].clientY;
+            STATE.prevX = e.touches[0].clientX;
+            STATE.prevY = e.touches[0].clientY;
+            
+            handleInput(e.touches[0].clientX, e.touches[0].clientY);
+            punishClick();
+        }, {passive: true});
+
         // Clicking is a catastrophic failure
         const punishClick = () => {
             STATE.score -= 2500;
@@ -258,14 +306,18 @@
             STATE.stillTime = 0;
             targetScale = 0.8; // Crush the monolith
         };
-        window.addEventListener('mousedown', punishClick);
-        window.addEventListener('touchstart', punishClick, {passive: true});
+
+        window.addEventListener('mousedown', e => {
+            // Prevent double-punishment if the browser fires both touchstart and mousedown
+            if (performance.now() - lastTouchTime < 300) return;
+            punishClick();
+        });
 
         // --- MAIN RENDER LOOP ---
         const loop = (time) => {
             let delta = time - STATE.lastFrame;
             STATE.lastFrame = time;
-            if (delta > 50) delta = 16; // Prevent massive jumps if tabbed out
+            if (delta > 50) delta = 16; // Prevent massive jumps if tabbed out/mobile sleep
 
             // Calculate exact velocity
             let dx = STATE.mouseX - STATE.prevX;
